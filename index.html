@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>轻量拍照 App — 修复版（含诊断）</title>
+  <style>
+    /* 基本样式 */
+    :root{--bg:#0f1115;--card:#071226;--accent:#4fd1c5;--text:#e6eef6}
+    *{box-sizing:border-box}
+    html,body{height:100%;margin:0;font-family:system-ui,Segoe UI,Helvetica,Arial}
+    body{background:linear-gradient(180deg,#071023 0%, #071a2a 100%);color:var(--text);display:flex;align-items:center;justify-content:center;padding:20px}
+    .app{width:100%;max-width:980px;background:rgba(255,255,255,0.03);border-radius:14px;padding:18px;box-shadow:0 6px 30px rgba(2,6,23,0.6)}
+    header{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+    h1{font-size:18px;margin:0}
+    .stage{display:grid;grid-template-columns:1fr 360px;gap:12px}
+    .panel{background:var(--card);padding:12px;border-radius:10px}
+    video{width:100%;height:100%;object-fit:cover;border-radius:8px;background:#000}
+    .controls{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+    .btn{background:transparent;border:1px solid rgba(255,255,255,0.08);color:var(--text);padding:8px 10px;border-radius:8px;cursor:pointer}
+    .btn.primary{background:var(--accent);color:#03201d;border:none}
+    select,input[type=range]{background:transparent;border:1px solid rgba(255,255,255,0.06);color:var(--text);padding:6px;border-radius:8px}
+    .preview{display:flex;flex-direction:column;gap:8px}
+    .thumb{width:100%;height:230px;object-fit:contain;border-radius:8px;background:#081218}
+    .meta{font-size:13px;color:#bcd}
+    .small{font-size:13px;color:#9fb}
+    footer{margin-top:12px;text-align:right;color:#94a}
+    .overlay{position:fixed;inset:0;background:rgba(2,6,23,0.75);display:none;align-items:center;justify-content:center;padding:20px;z-index:999}
+    .overlay.show{display:flex}
+    .card{background:#071226;border-radius:12px;padding:16px;max-width:720px;width:100%;box-shadow:0 8px 40px rgba(0,0,0,0.6)}
+    .muted{color:#9fb}
+    .tests{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+    pre{white-space:pre-wrap;background:rgba(255,255,255,0.02);padding:8px;border-radius:8px}
+    @media (max-width:900px){.stage{grid-template-columns:1fr;}.preview{order:2}}
+  </style>
+</head>
+<body>
+  <div class="app" role="main">
+    <header>
+      <h1>轻量拍照 App — 修复版（含诊断）</h1>
+      <div class="small">先按“开始摄像头”以显式请求权限。若出现 <code>NotAllowedError</code> 请参考提示。</div>
+    </header>
+
+    <div class="stage">
+      <div class="panel">
+        <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px">
+          <select id="cameraSelect" aria-label="摄像头列表"><option>未初始化</option></select>
+          <select id="resolutionSelect">
+            <option value="320x240">320×240</option>
+            <option value="640x480" selected>640×480</option>
+            <option value="1280x720">1280×720</option>
+            <option value="1920x1080">1920×1080</option>
+          </select>
+          <select id="timerSelect">
+            <option value="0">无</option>
+            <option value="3">3s</option>
+            <option value="5">5s</option>
+          </select>
+        </div>
+
+        <div style="position:relative">
+          <video id="video" autoplay playsinline muted></video>
+          <div id="countdown" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:68px;font-weight:700;color:rgba(255,255,255,0.85);pointer-events:none"></div>
+        </div>
+
+        <div class="controls">
+          <button id="startBtn" class="btn primary">开始摄像头</button>
+          <button id="stopBtn" class="btn">停止摄像头</button>
+          <button id="flipBtn" class="btn">切换镜头</button>
+          <button id="captureBtn" class="btn primary">拍照</button>
+          <label style="display:inline-flex;align-items:center;gap:8px"><input id="mirror" type="checkbox">镜像（仅预览）</label>
+          <input id="qualityRange" type="range" min="30" max="100" value="90" style="width:140px">
+          <div class="small">画质: <span id="qualityVal">90</span>%</div>
+        </div>
+
+        <canvas id="canvas" style="display:none"></canvas>
+
+        <div class="diag" id="diagArea">
+          <strong>诊断:</strong>
+          <div id="diagResults">尚未运行诊断。</div>
+          <div class="tests">
+            <button id="runDiag" class="btn">运行诊断</button>
+            <button id="showHelp" class="btn">显示调试帮助</button>
+          </div>
+        </div>
+      </div>
+
+      <aside class="panel preview">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <div class="small">照片预览</div>
+          <div class="small meta" id="meta">—</div>
+        </div>
+        <img id="thumb" class="thumb" alt="预览空">
+
+        <div style="display:flex;gap:8px;margin-top:6px">
+          <a id="downloadBtn" class="btn" download>下载 JPG</a>
+          <button id="uploadBtn" class="btn">另存到本地（文件）</button>
+          <button id="clearBtn" class="btn">清除</button>
+        </div>
+
+        <div style="margin-top:8px">
+          <label class="small">滤镜</label>
+          <select id="filterSelect">
+            <option value="none">无</option>
+            <option value="grayscale">灰度</option>
+            <option value="sepia">怀旧（棕褐）</option>
+            <option value="invert">反色</option>
+          </select>
+        </div>
+
+      </aside>
+    </div>
+
+    <footer>提示：请在 HTTPS 或本地 (localhost) 下运行；浏览器地址栏中允许摄像头访问。</footer>
+  </div>
+
+  <!-- 错误/帮助弹窗 -->
+  <div id="overlay" class="overlay" role="dialog" aria-modal="true">
+    <div class="card">
+      <h3 id="overlayTitle">权限或环境问题</h3>
+      <div id="overlayMsg" class="muted">详情...</div>
+      <div style="display:flex;gap:8px;margin-top:12px;justify-content:flex-end">
+        <button id="overlayClose" class="btn primary">我已处理，重试</button>
+        <button id="overlayCopy" class="btn">复制调试信息</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 开发者模式 -->
+  <div id="developerMode" class="overlay">
+    <div class="card">
+      <h3>开发者模式</h3>
+      <label for="devPassword">请输入开发者
